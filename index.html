@@ -153,11 +153,11 @@
   @media print{.opsedit{background:transparent;border-bottom:0;padding:0;}}
   /* ✏️ pen-writing mode: enlarge cells on screen for comfortable Apple Pencil writing (does NOT affect print) */
   @media screen{
-    body.penmode #rows td{height:auto;}
-    body.penmode #rows td input{font-size:16px;padding:9px 5px;min-height:38px;text-align:left;}
-    body.penmode #rows td .typebox{font-size:16px;padding:9px 5px;text-align:left;}
-    body.penmode #rows td .workbox{font-size:16px;padding:9px 5px;}
-    body.penmode #rows td.no{font-size:14px;}
+    body.penmode:not(.measureprint) #rows td{height:auto;}
+    body.penmode:not(.measureprint) #rows td input{font-size:16px;padding:9px 5px;min-height:38px;text-align:left;}
+    body.penmode:not(.measureprint) #rows td .typebox{font-size:16px;padding:9px 5px;text-align:left;}
+    body.penmode:not(.measureprint) #rows td .workbox{font-size:16px;padding:9px 5px;}
+    body.penmode:not(.measureprint) #rows td.no{font-size:14px;}
   }
   .rowdel{cursor:pointer;color:#dc2626;font-weight:bold;border:0;background:transparent;font-size:13px;line-height:1;}
   .rowtools{display:flex;gap:6px;margin:6px 0;}
@@ -326,7 +326,7 @@
 
 <div class="toolbar no-print">
   <div class="brand">FFE Certificate Generator<small>Marine Servitec Co., Ltd. — FR-SE-09</small></div>
-  <button class="btn green" onclick="window.print()">🖨️ สร้าง / พิมพ์ PDF</button>
+  <button class="btn green" onclick="printNow()">🖨️ สร้าง / พิมพ์ PDF</button>
   <button class="btn" onclick="setPreview(true)">👁️ พรีวิว / รีวิวฟอร์ม</button>
   <button class="btn" onclick="addRow()">➕ เพิ่มแถว</button>
   <button class="btn grey" onclick="exportData()">⬇️ บันทึกข้อมูล</button>
@@ -762,6 +762,7 @@
 
   /* ---- TYPE textarea: keep "(CO2 CARTRIDGE)" on one line and shrink font so the value fits the cell on up to 2 lines ---- */
   function typeDensityFont(){
+    if(document.body.classList.contains('measureprint'))return document.body.classList.contains('ultra')?8:9;
     if(document.body.classList.contains('penmode'))return 16;
     if(document.body.classList.contains('ultra'))return 8;
     if(document.body.classList.contains('compact'))return 9;
@@ -787,7 +788,7 @@
       if(nb!==ta.value)ta.value=nb;
     }
     var base=typeDensityFont();
-    var minFs=document.body.classList.contains('penmode')?11:5;
+    var minFs=document.body.classList.contains('penmode')&&!document.body.classList.contains('measureprint')?11:5;
     var fs=base;
     ta.style.fontSize=fs+'px';
     ta.style.height='auto';
@@ -917,7 +918,7 @@
   function workAutosize(ta){
     if(!ta)return;
     var base=typeDensityFont();
-    var minFs=document.body.classList.contains('penmode')?11:5;
+    var minFs=document.body.classList.contains('penmode')&&!document.body.classList.contains('measureprint')?11:5;
     var fs=base;
     ta.style.fontSize=base+'px';
     ta.style.height='auto';
@@ -963,7 +964,7 @@
   function qtyFit(el){
     if(!el)return;
     var base=typeDensityFont();
-    var minFs=document.body.classList.contains('penmode')?11:6;
+    var minFs=document.body.classList.contains('penmode')&&!document.body.classList.contains('measureprint')?11:6;
     var fs=base;el.style.fontSize=base+'px';
     if(el.clientWidth>10){var g=0;while(fs>minFs&&el.scrollWidth>el.clientWidth&&g<40){fs-=0.5;el.style.fontSize=fs+'px';g++;}}
     if(fs>=base)el.style.fontSize='';
@@ -972,7 +973,7 @@
   function locFit(el){
     if(!el)return;
     var base=typeDensityFont();
-    var minFs=document.body.classList.contains('penmode')?10:5;
+    var minFs=document.body.classList.contains('penmode')&&!document.body.classList.contains('measureprint')?10:5;
     var fs=base;el.style.fontSize=base+'px';
     if(el.clientWidth>10){var g=0;while(fs>minFs&&el.scrollWidth>el.clientWidth&&g<50){fs-=0.5;el.style.fontSize=fs+'px';g++;}}
     if(fs>=base)el.style.fontSize='';
@@ -1098,46 +1099,39 @@
      then fill each A4 page to its true capacity. This removes the big white gaps that appear
      when a row wraps to 2 lines (e.g. long TYPE values) and the fixed estimate no longer matches. */
   function measuredBreaks(total){
-    var body=document.body, restored=false;
-    function restore(){ if(restored)return; restored=true; body.classList.remove('measureprint');
-      try{resizeAllTypeboxes();resizeAllWorkboxes();}catch(e){} }
+    var body=document.body, restored=false, hadMP=body.classList.contains('measureprint');
+    function restore(){ if(restored)return; restored=true; if(!hadMP)body.classList.remove('measureprint');
+      try{resizeAllTypeboxes();resizeAllWorkboxes();resizeAllQty();resizeAllLoc();}catch(e){} }
     try{
       body.classList.add('measureprint');
-      try{resizeAllTypeboxes();resizeAllWorkboxes();}catch(e){} // recompute textarea heights at print font
-      var MM=96/25.4;                 // CSS px per mm at 96dpi (Chrome default print scale)
-      var pageH=297*MM;               // A4 full height (@page margin 0; top/bottom space lives inside thead/tfoot) @page margin = usable content height / page
+      resizeAllTypeboxes();resizeAllWorkboxes();resizeAllQty();resizeAllLoc();
+      var MM=96/25.4, pageH=297*MM;
+      var SAFE=8*MM;   // safety margin per page (browser rounding / borders) so a row never spills over
       function h(el){return el?el.getBoundingClientRect().height:0;}
-      var theadH =h(document.querySelector('.doc thead'));
-      var tfootH =h(document.querySelector('.doc tfoot'));
-      var topH   =h(document.getElementById('topblock'));   // vessel info + legend + 1st column header (page 1 only)
-      var endH   =h(document.getElementById('endblock'));   // statement + signatures (last page)
-      var colhdrH=h(document.getElementById('colhdr'));      // repeated column header on continued pages
+      var theadH=h(document.querySelector('.doc thead'));
+      var tfootH=h(document.querySelector('.doc tfoot'));
+      var topH  =h(document.getElementById('topblock'));
+      var endH  =h(document.getElementById('endblock'));
+      var colhdrH=h(document.getElementById('colhdr'));
+      // the "PAGE X OF Y" line takes space on every page too
+      var top=document.getElementById('topblock');
+      var pm=document.createElement('tr');pm.className='pagemark';
+      var pmtd=document.createElement('td');pmtd.colSpan=13;pmtd.textContent='PAGE 9 OF 9';pm.appendChild(pmtd);
+      top.insertBefore(pm,top.firstChild);var pmH=h(pm);pm.remove();
       var heights=[];
       document.querySelectorAll('#rows tr').forEach(function(r){heights.push(r.getBoundingClientRect().height);});
-      if(!(pageH>0)||!(theadH>0)||heights.length!==total){ restore(); return computeBreaks(total); }
-      // pack the data rows PLUS the signature block (as a final unbreakable item) so the computed
-      // page count always matches what actually prints — signatures never spill to an uncounted page
-      var items=heights.slice(); items.push(endH);
+      if(!(theadH>0)||heights.length!==total){ restore(); return computeBreaks(total); }
+      var items=heights.slice(); items.push(endH);       // signature block = last unbreakable item
       var N=items.length, breaks=[], i=0, page=1, guard=0;
       while(i<N && guard++<10000){
-        var avail=pageH-theadH-tfootH-(page===1?topH:colhdrH);
+        var avail=pageH-theadH-tfootH-SAFE-pmH-(page===1?topH:colhdrH);
         var sum=0, placed=0;
         while(i<N && (sum+items[i])<=avail){ sum+=items[i]; i++; placed++; }
-        if(placed===0){ i++; }                      // safety: one oversized item goes on its own page
-        if(i<N){ breaks.push(i); page++; }           // break AFTER `i` items; i can reach `total` (signatures alone)
+        if(placed===0){ i++; }
+        if(i<N){ breaks.push(i); page++; }
       }
       restore();
-      var mb=breaks.filter(function(b){return b>=1 && b<=total;});
-      var cb=computeBreaks(total);
-      if(mb.length>cb.length){
-        // the measured layout used MORE pages than the proven fixed-capacity table — only trust
-        // that if some row is genuinely tall (wrapped to 2+ lines); otherwise a measurement glitch
-        // is the more likely explanation, so fall back to the reliable numbers.
-        var typical=Math.min.apply(null,heights.filter(function(x){return x>0;}));
-        var tallest=Math.max.apply(null,heights);
-        if(!(tallest>typical*1.6)) return cb;
-      }
-      return mb;
+      return breaks.filter(function(b){return b>=1 && b<=total;});
     }catch(e){ restore(); return computeBreaks(total); }
   }
 
@@ -1158,7 +1152,7 @@
     // build set of break positions (cumulative row numbers to break AFTER)
     var pos={},auto=document.getElementById('opt_auto').checked;
     if(auto){
-      computeBreaks(total).forEach(function(b){if(b>=1&&b<=total)pos[b]=1;});
+      measuredBreaks(total).forEach(function(b){if(b>=1&&b<=total)pos[b]=1;});
     }else{
       var e1=document.getElementById('f_break'),e2=document.getElementById('f_break2');
       var n1=e1?parseInt(e1.value,10):0,n2=e2?parseInt(e2.value,10):0;
@@ -1186,6 +1180,7 @@
     if(pi)pi.textContent='📄 '+pages+' หน้า (เลขหน้า "PAGE X OF '+pages+'" แสดงมุมขวาบนของแต่ละหน้า)';
   }
 
+  function printNow(){ try{applyBreaks();buildSummaryPage();}catch(e){} setTimeout(function(){window.print();},50); }
   function setPen(on){document.body.classList.toggle('penmode',!!on);resizeAllTypeboxes();resizeAllWorkboxes();resizeAllQty();resizeAllLoc();}
   var __measureCtx=document.createElement('canvas').getContext('2d');
   function autosizeName(el){
@@ -1718,7 +1713,7 @@
     // recompute page breaks from the latest row heights just before printing (a row may have wrapped to 2 lines while typing)
     window.addEventListener('beforeprint',function(){
       try{
-        // Don't recalculate breaks — computeBreaks uses standard CAP table
+        if(document.getElementById('opt_auto').checked)applyBreaks();   // re-measure: rows may have wrapped while typing
         document.body.classList.add('measureprint');
         resizeAllTypeboxes();resizeAllWorkboxes();resizeAllQty();resizeAllLoc();
         buildSummaryPage();
